@@ -1,13 +1,14 @@
 import { createContext, useContext } from 'react'
-import type { Metodo } from '../types'
+import type { Metodo, TipoChave } from '../types'
 
 export type Sheet =
   | { kind: 'checkin'; chaveId: string; reservaId: string; metodo: Metodo }
   | { kind: 'checkout'; chaveId: string; metodo: Metodo }
   | { kind: 'semReserva'; chaveId: string; metodo: Metodo }
+  | { kind: 'regraReserva'; chaveId: string; motivo: string; metodo: Metodo }
   | { kind: 'desconhecida'; codigo: string | null; raw: string; serial: string | null }
-  | { kind: 'entregue'; salaId: string; titular: string; fim: number; ts: number }
-  | { kind: 'devolvida'; salaId: string; atraso: number; ts: number }
+  | { kind: 'entregue'; salaId: string; tipoChave: TipoChave; titular: string; fim: number; ts: number }
+  | { kind: 'devolvida'; salaId: string; tipoChave: TipoChave; atraso: number; ts: number }
   | { kind: 'negada'; salaId: string; titular: string; ts: number }
   | { kind: 'manual' }
   | { kind: 'simular' }

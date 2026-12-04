@@ -1,5 +1,6 @@
 export type Metodo = 'qr' | 'nfc' | 'manual' | 'simulado' | 'sem_leitura'
 export type TipoMovimento = 'retirada' | 'devolucao' | 'negada' | 'bloqueada' | 'desconhecida'
+export type TipoChave = 'principal' | 'reserva'
 export type ModoLeitura = 'qr' | 'nfc'
 export type EstadoChave = 'ok' | 'use' | 'late'
 export type Tom = 'ok' | 'use' | 'late' | 'info' | 'pri' | 'warn' | 'muted'
@@ -21,6 +22,7 @@ export interface Posse {
 export interface Chave {
   id: string
   salaId: string
+  tipo: TipoChave
   codigo: string
   status: 'disponivel' | 'em_uso'
   posse: Posse | null
@@ -46,6 +48,8 @@ export interface Movimento {
   operador: string
   metodo: Metodo
   salaId?: string
+  chaveId?: string
+  tipoChave?: TipoChave
   titular?: string
   matricula?: string
   atrasoMin?: number
@@ -54,7 +58,7 @@ export interface Movimento {
 }
 
 export interface Estado {
-  v: 2
+  v: 3
   operador: string
   modo: ModoLeitura
   salas: Sala[]

@@ -7,14 +7,14 @@ import { minsBetween, uid } from '../lib/format'
  * Estado do protótipo, salvo no próprio aparelho (localStorage).
  * Na versão final, cada ação abaixo vira uma chamada ao back-end em Spring Boot (veja o README).
  */
-const STORAGE_KEY = 'checkeys.v2'
+const STORAGE_KEY = 'checkeys.v3'
 
 function load(): Estado | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const o = JSON.parse(raw) as Estado
-    if (o && o.v === 2 && Array.isArray(o.chaves) && o.chaves.length) return o
+    if (o && o.v === 3 && Array.isArray(o.chaves) && o.chaves.length) return o
   } catch {
     /* armazenamento indisponível */
   }
@@ -91,7 +91,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const k = s.chaves.find((x) => x.id === chaveId)
         if (!r || !k) return
         const now = Date.now()
-        const m = movimento('retirada', { salaId: k.salaId, titular: r.titular, matricula: r.matricula, metodo })
+        const m = movimento('retirada', { salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: r.titular, matricula: r.matricula, metodo })
         setState((prev) => ({
           ...prev,
           chaves: prev.chaves.map((c) =>
@@ -108,7 +108,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!k?.posse) return 0
         const now = Date.now()
         const atraso = now > k.posse.fim ? minsBetween(k.posse.fim, now) : 0
-        const m = movimento('devolucao', { salaId: k.salaId, titular: k.posse.titular, matricula: k.posse.matricula, metodo, atrasoMin: atraso })
+        const m = movimento('devolucao', { salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: k.posse.titular, matricula: k.posse.matricula, metodo, atrasoMin: atraso })
         setState((prev) => ({
           ...prev,
           chaves: prev.chaves.map((c) => (c.id === chaveId ? { ...c, status: 'disponivel', posse: null } : c)),

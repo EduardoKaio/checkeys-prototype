@@ -113,7 +113,7 @@ export default function Ajustes() {
         </List>
       </Section>
 
-      <Section title="Dados de exemplo" text="Volta as 17 chaves, as reservas e o histórico para o cenário de demonstração, com horários a partir de agora.">
+      <Section title="Dados de exemplo" text="Volta as 34 chaves (17 salas), as reservas e o histórico para o cenário de demonstração, com horários a partir de agora.">
         <Stack direction="row" spacing={1}>
           <Button
             variant={armed ? 'contained' : 'outlined'}

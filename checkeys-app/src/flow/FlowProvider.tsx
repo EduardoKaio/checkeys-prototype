@@ -3,7 +3,7 @@ import { FlowContext, type Flow, type Sheet } from './context'
 import SheetContent from './sheets'
 import ResponsiveSheet from '../components/ResponsiveSheet'
 import { useStore } from '../data/store'
-import { reservaAtiva, salaNome } from '../data/queries'
+import { podeRetirarChave, reservaAtiva, salaNome, TIPO_CHAVE_LABEL } from '../data/queries'
 import { extractCode, hm } from '../lib/format'
 import { feedback } from '../lib/feedback'
 import type { Chave, Metodo } from '../types'
@@ -47,8 +47,14 @@ export function FlowProvider({ children }: { children: ReactNode }) {
       }
       const r = reservaAtiva(s, k.salaId)
       if (!r) {
-        actions.registrar('bloqueada', { metodo, salaId: k.salaId })
+        actions.registrar('bloqueada', { metodo, salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, detalhe: 'Sem reserva ativa' })
         setSheet({ kind: 'semReserva', chaveId: k.id, metodo })
+        return
+      }
+      const regra = podeRetirarChave(s, k, r)
+      if (!regra.ok) {
+        actions.registrar('bloqueada', { metodo, salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: r.titular, matricula: r.matricula, detalhe: regra.motivo })
+        setSheet({ kind: 'regraReserva', chaveId: k.id, motivo: regra.motivo, metodo })
         return
       }
       setSheet({ kind: 'checkin', chaveId: k.id, reservaId: r.id, metodo })
@@ -76,7 +82,7 @@ export function FlowProvider({ children }: { children: ReactNode }) {
         return
       }
       if (leitura) feedback(true)
-      setUltima({ texto: `Última leitura: ${salaNome(s, k.salaId)} às ${hm(Date.now())}.`, erro: false })
+      setUltima({ texto: `Última leitura: ${salaNome(s, k.salaId)} (${TIPO_CHAVE_LABEL[k.tipo]}) às ${hm(Date.now())}.`, erro: false })
       abrir(k, metodo)
     },
     [actions, abrir],

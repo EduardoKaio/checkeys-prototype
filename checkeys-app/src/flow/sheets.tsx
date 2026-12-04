@@ -21,7 +21,7 @@ import AutorenewRounded from '@mui/icons-material/AutorenewRounded'
 import SearchRounded from '@mui/icons-material/SearchRounded'
 import { useFlow, type Sheet } from './context'
 import { useStore } from '../data/store'
-import { METODO_LABEL, STATUS_LABEL, TIPO_INFO, estadoChave, proximaReserva, reservaAtiva, salaNome, statusReserva } from '../data/queries'
+import { METODO_LABEL, STATUS_LABEL, TIPO_CHAVE_LABEL, TIPO_INFO, chavesDaSala, estadoChave, estadoSala, proximaReserva, reservaAtiva, salaNome, statusReserva } from '../data/queries'
 import { cap, dayKey, durTxt, extractCode, floorTo, hm, longDate, MIN, minsBetween, pad } from '../lib/format'
 import { nfcSupported } from '../lib/device'
 import { readSerialOnce, writeTag } from '../lib/nfc'
@@ -39,6 +39,8 @@ export default function SheetContent({ sheet }: { sheet: Sheet }) {
       return <CheckoutSheet chaveId={sheet.chaveId} metodo={sheet.metodo} />
     case 'semReserva':
       return <SemReservaSheet chaveId={sheet.chaveId} metodo={sheet.metodo} />
+    case 'regraReserva':
+      return <RegraReservaSheet chaveId={sheet.chaveId} motivo={sheet.motivo} metodo={sheet.metodo} />
     case 'desconhecida':
       return <DesconhecidaSheet codigo={sheet.codigo} raw={sheet.raw} serial={sheet.serial} />
     case 'entregue':
@@ -88,9 +90,12 @@ function SheetTop({ modo, chave, metodo }: { modo: 'in' | 'out'; chave: Chave; m
         </Typography>
       </Stack>
       <Box>
-        <Typography variant="h4" component="h2">
-          {salaNome(state, chave.salaId)}
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+          <Typography variant="h4" component="h2">
+            {salaNome(state, chave.salaId)}
+          </Typography>
+          <StatusChip tom={chave.tipo === 'principal' ? 'pri' : 'info'} label={`Chave ${TIPO_CHAVE_LABEL[chave.tipo]}`} />
+        </Stack>
         <Typography variant="body2" color="text.secondary">
           <Mono>{chave.codigo}</Mono> · {METODO_LABEL[metodo]}
         </Typography>
@@ -248,7 +253,7 @@ function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reserva
           startIcon={<CheckRounded />}
           onClick={() => {
             actions.retirar(k.id, r.id, metodo)
-            open({ kind: 'entregue', salaId: k.salaId, titular: r.titular, fim: r.fim, ts: Date.now() })
+            open({ kind: 'entregue', salaId: k.salaId, tipoChave: k.tipo, titular: r.titular, fim: r.fim, ts: Date.now() })
           }}
         >
           Sim, entregar a chave
@@ -258,7 +263,7 @@ function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reserva
           size="large"
           startIcon={<CloseRounded />}
           onClick={() => {
-            actions.registrar('negada', { metodo, salaId: k.salaId, titular: r.titular, matricula: r.matricula, detalhe: 'Não era o titular' })
+            actions.registrar('negada', { metodo, salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: r.titular, matricula: r.matricula, detalhe: 'Não era o titular' })
             open({ kind: 'negada', salaId: k.salaId, titular: r.titular, ts: Date.now() })
           }}
         >
@@ -306,7 +311,7 @@ function CheckoutSheet({ chaveId, metodo }: { chaveId: string; metodo: Metodo })
           startIcon={<CheckRounded />}
           onClick={() => {
             const a = actions.devolver(k.id, metodo)
-            open({ kind: 'devolvida', salaId: k.salaId, atraso: a, ts: Date.now() })
+            open({ kind: 'devolvida', salaId: k.salaId, tipoChave: k.tipo, atraso: a, ts: Date.now() })
           }}
         >
           Confirmar devolução
@@ -341,6 +346,33 @@ function SemReservaSheet({ chaveId, metodo }: { chaveId: string; metodo: Metodo 
       <Button variant="contained" size="large" onClick={close}>
         Voltar
       </Button>
+    </Stack>
+  )
+}
+
+function RegraReservaSheet({ chaveId, motivo, metodo }: { chaveId: string; motivo: string; metodo: Metodo }) {
+  const { state } = useStore()
+  const { close } = useFlow()
+  const next = useNextRead()
+  const k = state.chaves.find((c) => c.id === chaveId)
+  if (!k) return <Gone />
+  return (
+    <Stack spacing={2.5}>
+      <SheetTop modo="in" chave={k} metodo={metodo} />
+      <Result tom="warn" icon={<BlockRounded />} title="Retirada bloqueada (RN06)">
+        <Typography variant="body2">{motivo}</Typography>
+      </Result>
+      <Note>
+        A chave reserva só é liberada quando a chave principal estiver indisponível (atrasada de reserva já encerrada ou extraviada).
+      </Note>
+      <Stack spacing={1}>
+        <Button variant="contained" size="large" startIcon={<QrCodeScannerRounded />} onClick={next}>
+          Ler outra chave
+        </Button>
+        <Button size="large" onClick={close}>
+          Voltar
+        </Button>
+      </Stack>
     </Stack>
   )
 }
@@ -398,13 +430,15 @@ function ResultadoSheet({ sheet }: { sheet: Extract<Sheet, { kind: 'entregue' | 
       {sheet.kind === 'entregue' && (
         <Result tom="ok" icon={<CheckCircleRounded />} title="Chave entregue" meta={meta}>
           <Typography variant="body2">
-            A {sala} está com <b>{sheet.titular}</b> até {hm(sheet.fim)}.
+            A chave <b>{TIPO_CHAVE_LABEL[sheet.tipoChave].toLowerCase()}</b> da {sala} está com <b>{sheet.titular}</b> até {hm(sheet.fim)}.
           </Typography>
         </Result>
       )}
       {sheet.kind === 'devolvida' && (
         <Result tom="ok" icon={<CheckCircleRounded />} title="Chave devolvida" meta={meta}>
-          <Typography variant="body2">A chave da {sala} está de volta na bancada.</Typography>
+          <Typography variant="body2">
+            A chave <b>{TIPO_CHAVE_LABEL[sheet.tipoChave].toLowerCase()}</b> da {sala} está de volta na bancada.
+          </Typography>
           {sheet.atraso > 0 && (
             <Box sx={{ mt: 2, textAlign: 'left' }}>
               <Note icon={<ScheduleRounded fontSize="small" sx={{ mt: '2px' }} />}>Devolução registrada com {durTxt(sheet.atraso)} de atraso.</Note>
@@ -512,6 +546,9 @@ function SimularSheet() {
               sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', p: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, textAlign: 'left', '&:hover': { borderColor: 'primary.main' } }}
             >
               <Typography variant="subtitle1">{salaNome(state, k.salaId)}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {TIPO_CHAVE_LABEL[k.tipo]}
+              </Typography>
               <StatusChip tom={st} label={STATUS_LABEL[st]} />
             </ButtonBase>
           )
@@ -548,13 +585,14 @@ function MiniList({ items, empty }: { items: Array<{ key: string; left: ReactNod
 function SalaSheet({ salaId }: { salaId: string }) {
   const { state } = useStore()
   const { abrirChave, close } = useFlow()
-  const k = state.chaves.find((c) => c.salaId === salaId)
-  if (!k) return <Gone />
+  const chaves = chavesDaSala(state, salaId)
+  if (!chaves.length) return <Gone />
   const now = Date.now()
-  const st = estadoChave(k, now)
+  const st = estadoSala(chaves, now)
   const hoje = state.reservas.filter((r) => r.salaId === salaId && dayKey(r.inicio) === dayKey(now)).sort((a, b) => a.inicio - b.inicio)
   const movs = state.movimentos.filter((m) => m.salaId === salaId).slice(0, 5)
   const ativa = reservaAtiva(state, salaId, now)
+  const nenhumaFora = chaves.every((c) => c.status === 'disponivel')
   return (
     <Stack spacing={2.5}>
       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -563,31 +601,58 @@ function SalaSheet({ salaId }: { salaId: string }) {
         </Typography>
         <StatusChip tom={st} label={STATUS_LABEL[st]} />
       </Stack>
-      {k.posse ? (
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '16px', p: 2 }}>
-          <Fields>
-            <Field label="Está com" wide>
-              {k.posse.titular}
-            </Field>
-            <Field label="Matrícula">
-              <Mono>{k.posse.matricula}</Mono>
-            </Field>
-            <Field label="Retirada às">{hm(k.posse.desde)}</Field>
-            <Field label={st === 'late' ? 'Reserva terminou às' : 'Reserva até'} wide>
-              {hm(k.posse.fim)}
-              {st === 'late' ? ` (atrasada há ${durTxt(minsBetween(k.posse.fim, now))})` : ''}
-            </Field>
-          </Fields>
-        </Box>
-      ) : (
+      <Stack spacing={1.5}>
+        {chaves.map((k) => {
+          const kst = estadoChave(k, now)
+          return (
+            <Box key={k.id} sx={{ border: 1, borderColor: 'divider', borderRadius: '16px', p: 2 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: k.posse ? 1.5 : 1 }}>
+                <Stack direction="row" alignItems="center" spacing={1}>
+                  <Typography variant="subtitle2">Chave {TIPO_CHAVE_LABEL[k.tipo]}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontFamily: mono }}>
+                    {k.codigo}
+                  </Typography>
+                </Stack>
+                <StatusChip tom={kst} label={STATUS_LABEL[kst]} />
+              </Stack>
+              {k.posse ? (
+                <Fields>
+                  <Field label="Está com" wide>
+                    {k.posse.titular}
+                  </Field>
+                  <Field label="Matrícula">
+                    <Mono>{k.posse.matricula}</Mono>
+                  </Field>
+                  <Field label="Retirada às">{hm(k.posse.desde)}</Field>
+                  <Field label={kst === 'late' ? 'Reserva terminou às' : 'Reserva até'} wide>
+                    {hm(k.posse.fim)}
+                    {kst === 'late' ? ` (atrasada há ${durTxt(minsBetween(k.posse.fim, now))})` : ''}
+                  </Field>
+                </Fields>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  {k.tipo === 'principal' ? 'Na bancada, pronta para retirada.' : 'Na bancada (reserva — liberada pela RN06 apenas se a principal estiver indisponível).'}
+                </Typography>
+              )}
+              <Box sx={{ mt: 1.5 }}>
+                <TonalButton
+                  fullWidth
+                  size="small"
+                  startIcon={k.status === 'em_uso' ? <SouthWestRounded /> : <NorthEastRounded />}
+                  onClick={() => abrirChave(k.id, 'sem_leitura')}
+                >
+                  {k.status === 'em_uso'
+                    ? `Devolver ${TIPO_CHAVE_LABEL[k.tipo].toLowerCase()} sem leitura`
+                    : `Retirar ${TIPO_CHAVE_LABEL[k.tipo].toLowerCase()} sem leitura`}
+                </TonalButton>
+              </Box>
+            </Box>
+          )
+        })}
+      </Stack>
+      {nenhumaFora && ativa && (
         <Typography variant="body2" color="text.secondary">
-          {ativa ? (
-            <>
-              Reservada agora para <b>{ativa.titular}</b> até {hm(ativa.fim)}. A chave está na bancada, aguardando retirada.
-            </>
-          ) : (
-            'A chave está na bancada.'
-          )}
+          Reservada agora para <b>{ativa.titular}</b> até {hm(ativa.fim)}. Aguardando retirada da chave principal.
         </Typography>
       )}
       <Box>
@@ -628,6 +693,7 @@ function SalaSheet({ salaId }: { salaId: string }) {
                 <>
                   <Typography variant="caption" color="text.secondary" sx={{ fontFamily: mono }}>
                     {dayKey(m.ts) === dayKey(now) ? hm(m.ts) : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`}
+                    {m.tipoChave ? ` · ${TIPO_CHAVE_LABEL[m.tipoChave]}` : ''}
                   </Typography>
                   <Typography variant="body2">{m.titular ?? METODO_LABEL[m.metodo]}</Typography>
                 </>
@@ -638,9 +704,6 @@ function SalaSheet({ salaId }: { salaId: string }) {
         />
       </Box>
       <Stack spacing={1}>
-        <TonalButton size="large" startIcon={k.status === 'em_uso' ? <SouthWestRounded /> : <NorthEastRounded />} onClick={() => abrirChave(k.id, 'sem_leitura')}>
-          {k.status === 'em_uso' ? 'Registrar devolução sem leitura' : 'Registrar retirada sem leitura'}
-        </TonalButton>
         <Button size="large" onClick={close}>
           Fechar
         </Button>
@@ -831,10 +894,13 @@ function ChaveSheet({ chaveId }: { chaveId: string }) {
 
   return (
     <Stack spacing={2.5}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="h5" component="h2">
-          {salaNome(state, k.salaId)}
-        </Typography>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="h5" component="h2">
+            {salaNome(state, k.salaId)}
+          </Typography>
+          <StatusChip tom={k.tipo === 'principal' ? 'pri' : 'info'} label={TIPO_CHAVE_LABEL[k.tipo]} />
+        </Stack>
         <StatusChip tom={st} label={STATUS_LABEL[st]} />
       </Stack>
       <Stack alignItems="center" spacing={1}>
@@ -950,6 +1016,9 @@ function VincularSheet({ serial }: { serial: string }) {
             sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', p: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, textAlign: 'left', '&:hover': { borderColor: 'primary.main' } }}
           >
             <Typography variant="subtitle1">{salaNome(state, k.salaId)}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {TIPO_CHAVE_LABEL[k.tipo]}
+            </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: mono }}>
               {k.codigo}
             </Typography>

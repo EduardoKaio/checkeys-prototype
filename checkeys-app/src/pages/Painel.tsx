@@ -5,7 +5,7 @@ import KeyOutlined from '@mui/icons-material/KeyOutlined'
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded'
 import CloseRounded from '@mui/icons-material/CloseRounded'
 import { useNow, useStore } from '../data/store'
-import { STATUS_LABEL, estadoChave, proximaReserva, reservaAtiva, salaNome } from '../data/queries'
+import { STATUS_LABEL, TIPO_CHAVE_LABEL, chavesDaSala, estadoChave, estadoSala, proximaReserva, reservaAtiva, salaNome } from '../data/queries'
 import { cap, dayKey, durTxt, hm, longDate, minsBetween } from '../lib/format'
 import { useFlow } from '../flow/context'
 import { PageHeader, SectionTitle, StatusChip } from '../components/common'
@@ -20,10 +20,13 @@ export default function Painel() {
   const now = useNow()
   const [filtro, setFiltro] = useState<Filtro>('todas')
 
-  const cards = state.chaves.map((k) => ({ k, st: estadoChave(k, now) }))
+  const cards = state.salas.map((sala) => {
+    const chaves = chavesDaSala(state, sala.id)
+    return { sala, chaves, st: estadoSala(chaves, now) }
+  })
   const count = { ok: 0, use: 0, late: 0 }
   cards.forEach((c) => count[c.st]++)
-  const atrasadas = cards.filter((c) => c.st === 'late')
+  const atrasadas = state.chaves.filter((k) => estadoChave(k, now) === 'late')
   const temReservasHoje = state.reservas.some((r) => dayKey(r.inicio) === dayKey(now))
   const shown = cards.filter((c) => filtro === 'todas' || c.st === filtro)
 
@@ -42,7 +45,7 @@ export default function Painel() {
           <b>
             {atrasadas.length === 1 ? '1 chave passou' : `${atrasadas.length} chaves passaram`} do horário de devolução:
           </b>{' '}
-          {atrasadas.map((c) => `${salaNome(state, c.k.salaId)} (${c.k.posse!.titular.split(' ')[0]}, há ${durTxt(minsBetween(c.k.posse!.fim, now))})`).join(', ')}.
+          {atrasadas.map((k) => `${salaNome(state, k.salaId)} · ${TIPO_CHAVE_LABEL[k.tipo]} (${k.posse!.titular.split(' ')[0]}, há ${durTxt(minsBetween(k.posse!.fim, now))})`).join(', ')}.
         </Alert>
       )}
 
@@ -89,27 +92,26 @@ export default function Painel() {
           <Card sx={{ p: 4, textAlign: 'center', color: 'text.secondary' }}>Nenhuma sala nesta situação agora.</Card>
         ) : (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(200px, 1fr))' }, gap: 1.5 }}>
-            {shown.map(({ k, st }) => {
+            {shown.map(({ sala, chaves, st }) => {
+              const fora = chaves.filter((k) => k.status === 'em_uso' && k.posse)
               let line: React.ReactNode
-              if (st === 'use')
+              if (fora.length > 0) {
                 line = (
-                  <>
-                    Com <b>{k.posse!.titular}</b>
-                    <br />
-                    até {hm(k.posse!.fim)}
-                  </>
+                  <Stack spacing={0.75} component="span" sx={{ display: 'flex' }}>
+                    {fora.map((k) => {
+                      const kst = estadoChave(k, now)
+                      return (
+                        <Box key={k.id} component="span" sx={{ display: 'block' }}>
+                          <b>{TIPO_CHAVE_LABEL[k.tipo]}:</b> {k.posse!.titular.split(' ')[0]} ·{' '}
+                          {kst === 'late' ? `atrasada há ${durTxt(minsBetween(k.posse!.fim, now))}` : `até ${hm(k.posse!.fim)}`}
+                        </Box>
+                      )
+                    })}
+                  </Stack>
                 )
-              else if (st === 'late')
-                line = (
-                  <>
-                    Com <b>{k.posse!.titular}</b>
-                    <br />
-                    atrasada há {durTxt(minsBetween(k.posse!.fim, now))}
-                  </>
-                )
-              else {
-                const a = reservaAtiva(state, k.salaId, now)
-                const n = proximaReserva(state, k.salaId, now)
+              } else {
+                const a = reservaAtiva(state, sala.id, now)
+                const n = proximaReserva(state, sala.id, now)
                 line = a ? (
                   <>
                     Reservada agora para <b>{a.titular}</b>, aguardando retirada
@@ -124,17 +126,29 @@ export default function Painel() {
               }
               const late = st === 'late'
               return (
-                <Card key={k.id} sx={{ bgcolor: late ? tones.late.bg : 'background.paper', borderColor: late ? 'transparent' : undefined }}>
-                  <CardActionArea onClick={() => open({ kind: 'sala', salaId: k.salaId })} sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: 1.25 }}>
+                <Card key={sala.id} sx={{ bgcolor: late ? tones.late.bg : 'background.paper', borderColor: late ? 'transparent' : undefined }}>
+                  <CardActionArea onClick={() => open({ kind: 'sala', salaId: sala.id })} sx={{ p: 2, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: 1.25 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
                       <Typography variant="subtitle1" sx={{ color: late ? tones.late.fg : 'text.primary' }}>
-                        {salaNome(state, k.salaId)}
+                        {sala.nome}
                       </Typography>
                       <StatusChip tom={st} label={STATUS_LABEL[st]} />
                     </Stack>
-                    <Typography variant="body2" sx={{ color: late ? tones.late.fg : 'text.secondary', '& b': { color: late ? tones.late.fg : 'text.primary', fontWeight: 500 } }}>
+                    <Typography variant="body2" component="div" sx={{ color: late ? tones.late.fg : 'text.secondary', '& b': { color: late ? tones.late.fg : 'text.primary', fontWeight: 500 } }}>
                       {line}
                     </Typography>
+                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 'auto', pt: 0.5 }}>
+                      {chaves.map((k) => {
+                        const kst = estadoChave(k, now)
+                        return (
+                          <StatusChip
+                            key={k.id}
+                            tom={kst === 'ok' ? 'muted' : kst}
+                            label={`${TIPO_CHAVE_LABEL[k.tipo]}: ${kst === 'ok' ? 'Bancada' : STATUS_LABEL[kst]}`}
+                          />
+                        )
+                      })}
+                    </Stack>
                   </CardActionArea>
                 </Card>
               )

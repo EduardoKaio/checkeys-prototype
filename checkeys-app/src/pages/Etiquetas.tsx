@@ -5,7 +5,7 @@ import { Box, Button, FormControlLabel, GlobalStyles, Stack, Switch, Typography 
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded'
 import PrintRounded from '@mui/icons-material/PrintRounded'
 import { useStore } from '../data/store'
-import { salaNome } from '../data/queries'
+import { TIPO_CHAVE_LABEL, salaNome } from '../data/queries'
 import { PageHeader } from '../components/common'
 import { mono } from '../theme'
 
@@ -57,6 +57,9 @@ export default function Etiquetas() {
           >
             <Typography sx={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.4, textTransform: 'uppercase', color: '#5A6A67' }}>Checkeys · SEPA</Typography>
             <Typography sx={{ fontSize: 18, fontWeight: 700, lineHeight: 1 }}>{salaNome(state, k.salaId)}</Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.8, textTransform: 'uppercase', color: k.tipo === 'reserva' ? '#00677D' : '#5A6A67' }}>
+              Chave {TIPO_CHAVE_LABEL[k.tipo]}
+            </Typography>
             <QRCodeSVG value={valor(k.codigo)} size={140} level="M" marginSize={2} />
             <Typography sx={{ fontFamily: mono, fontSize: 12, fontWeight: 500 }}>{k.codigo}</Typography>
           </Stack>

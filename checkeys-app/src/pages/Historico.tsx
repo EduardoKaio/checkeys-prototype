@@ -8,7 +8,7 @@ import BlockRounded from '@mui/icons-material/BlockRounded'
 import EventBusyRounded from '@mui/icons-material/EventBusyRounded'
 import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded'
 import { useStore } from '../data/store'
-import { METODO_LABEL, TIPO_INFO, salaNome } from '../data/queries'
+import { METODO_LABEL, TIPO_CHAVE_LABEL, TIPO_INFO, salaNome } from '../data/queries'
 import { cap, dayKey, durTxt, hm, longDate } from '../lib/format'
 import { PageHeader } from '../components/common'
 import { m3, mono, tones } from '../theme'
@@ -37,7 +37,7 @@ export default function Historico() {
         if (filtro === 'devolucao' && m.tipo !== 'devolucao') return false
         if (filtro === 'ocorrencias' && (m.tipo === 'retirada' || m.tipo === 'devolucao')) return false
         if (q) {
-          const hay = `${m.salaId ? salaNome(state, m.salaId) : ''} ${m.titular ?? ''} ${m.matricula ?? ''} ${m.codigo ?? ''}`.toLowerCase()
+          const hay = `${m.salaId ? salaNome(state, m.salaId) : ''} ${m.tipoChave ? TIPO_CHAVE_LABEL[m.tipoChave] : ''} ${m.titular ?? ''} ${m.matricula ?? ''} ${m.codigo ?? ''}`.toLowerCase()
           if (!hay.includes(q)) return false
         }
         return true
@@ -109,6 +109,7 @@ export default function Historico() {
                 {g.items.map((m) => {
                   const t = TIPO_INFO[m.tipo]
                   const parts = [t.label]
+                  if (m.tipoChave) parts.push(`Chave ${TIPO_CHAVE_LABEL[m.tipoChave].toLowerCase()}`)
                   if (m.titular) parts.push(m.titular)
                   if (m.tipo === 'devolucao' && m.atrasoMin) parts.push(`atraso de ${durTxt(m.atrasoMin)}`)
                   if (m.detalhe) parts.push(m.detalhe)
