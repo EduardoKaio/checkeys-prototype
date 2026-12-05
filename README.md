@@ -10,7 +10,7 @@ backend/        API (Spring Boot + PostgreSQL + Flyway)   → contrato da API em
 
 ## Como rodar
 
-Os comandos abaixo são para Linux (e macOS). No Windows, troque `./mvnw` por `.\mvnw.cmd`. O resto é igual.
+Os comandos abaixo são para Linux (e macOS). No Windows (PowerShell), troque `./mvnw` por `.\mvnw.cmd` e defina variáveis de ambiente com `$env:NOME = "valor"` antes do comando, em vez de `NOME=valor comando`.
 
 Precisa de:
 
@@ -102,7 +102,9 @@ O endereço muda cada vez que o túnel é aberto.
 
 ### Front-end na Vercel
 
-O front publicado na Vercel roda no navegador do celular e não enxerga a API que está em `localhost`. Ele só funciona se a API tiver um endereço HTTPS público:
+O endereço já divulgado na Vercel continua com a versão anterior, que roda só no navegador e guarda os dados no próprio aparelho. Ele está fixado na branch `prototipo-front`, e por isso não muda quando a `main` recebe esta versão com API.
+
+Esta versão, se publicada na Vercel, roda no navegador do celular e não enxerga a API que está em `localhost`. Ela só funciona se a API tiver um endereço HTTPS público:
 
 1. Exponha a API: `cloudflared tunnel --url http://localhost:8080` (ou publique a API num servidor).
 2. Na Vercel, em **Settings > Environment Variables**, defina `VITE_API_URL=https://<endereço-da-api>`.
