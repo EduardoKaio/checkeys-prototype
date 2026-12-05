@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: checkeys
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/checkeys}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+
+server:
+  port: ${PORT:8080}
+
+checkeys:
+  # Fuso usado para "hoje" e para o filtro de data do histórico.
+  zone: America/Fortaleza
+  # Origens liberadas no CORS (o front em dev usa o proxy do Vite e não precisa disso).
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173,https://*.vercel.app}
+  demo:
+    # Cria as reservas simuladas na inicialização quando o banco não tem nenhuma.
+    seed-on-startup: true
