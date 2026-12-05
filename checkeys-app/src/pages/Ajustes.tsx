@@ -61,8 +61,10 @@ export default function Ajustes() {
     { ok: nfc, title: 'Leitura e gravação NFC', text: nfc ? 'Pronta para ler e gravar tags.' : nfcIndisponivelMotivo() },
     {
       ok: storageWorks,
-      title: 'Dados salvos no aparelho',
-      text: storageWorks ? 'Os registros continuam aqui ao reabrir o sistema.' : 'O navegador bloqueou o armazenamento; os dados duram só esta sessão.',
+      title: 'Preferências salvas no aparelho',
+      text: storageWorks
+        ? 'O nome do operador e a leitura padrão continuam aqui ao reabrir. Chaves, reservas e histórico ficam no servidor.'
+        : 'O navegador bloqueou o armazenamento; o nome do operador e a leitura padrão duram só esta sessão.',
     },
   ]
 
@@ -134,7 +136,7 @@ export default function Ajustes() {
 
       <Section
         title="Sobre"
-        text="Checkeys, protótipo do Grupo 6 para a gestão de chaves do SEPA (UFRN). Nesta versão os dados ficam salvos no próprio aparelho; na versão final ficam no back-end em Spring Boot com PostgreSQL, e as reservas chegam do Módulo de Reservas."
+        text="Checkeys, protótipo do Grupo 6 para a gestão de chaves do SEPA (UFRN). Os dados ficam no back-end em Spring Boot com PostgreSQL. As reservas ainda são simuladas; na versão final chegam do Módulo de Reservas."
       >
         <Typography variant="caption" color="text.secondary">
           Versão 1.0 · MVP
