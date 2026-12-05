@@ -76,9 +76,25 @@ Se a API não estiver em `localhost:8080` (por exemplo, num container chamado `b
 API_PROXY_TARGET=http://backend:8080 npm run dev
 ```
 
+### Câmera e NFC: onde funcionam
+
+O navegador só libera a câmera e o NFC em **contexto seguro**: HTTPS ou `localhost`. A exigência vem do navegador, não do projeto. Em qualquer publicação real (Vercel, servidor) o app já está em HTTPS, então isso só importa no desenvolvimento.
+
+| Onde o app é aberto | Câmera (QR) | NFC |
+| --- | --- | --- |
+| Computador, em `http://localhost:5173` | funciona, com a webcam | o computador não tem leitor |
+| Celular, em `http://192.168.x.x:5173` (IP da rede) | bloqueada | bloqueado |
+| Celular, por HTTPS (túnel, Vercel, servidor) | funciona | funciona no Chrome para Android |
+| Celular, em `http://localhost:5173` via cabo USB | funciona | funciona no Chrome para Android |
+
+- **Webcam no computador:** abra `http://localhost:5173` e aponte a webcam para uma etiqueta impressa (ou aberta na tela do celular). Não use o IP da máquina.
+- **NFC:** o Web NFC só existe no **Chrome para Android**. No iPhone não funciona em nenhum navegador, nem com HTTPS.
+
 ### 4. No celular
 
-A câmera e o NFC só funcionam com HTTPS. Para testar no celular, crie um túnel HTTPS para o front-end com o [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/). Não precisa de conta.
+Para testar no celular, há três caminhos. Para a apresentação, use o túnel (o primeiro).
+
+**Túnel HTTPS (recomendado).** Crie um túnel HTTPS para o front-end com o [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/). Não precisa de conta.
 
 Com Docker (Linux):
 
@@ -99,6 +115,10 @@ No Windows: `winget install --id Cloudflare.cloudflared` e depois `cloudflared t
 O cloudflared mostra um endereço como `https://palavras-aleatorias.trycloudflare.com`. Abra esse endereço no celular. As chamadas à API passam pelo mesmo túnel, porque o Vite as repassa para a porta 8080. Por isso a API, o `npm run dev` e o túnel precisam ficar abertos ao mesmo tempo.
 
 O endereço muda cada vez que o túnel é aberto.
+
+**Cabo USB (só Android, sem internet).** Ative a depuração USB no celular e conecte-o ao computador. No Chrome do computador, abra `chrome://inspect`, entre em *Port forwarding* e adicione `5173` → `localhost:5173`. No Chrome do celular, abra `http://localhost:5173`. Como para o celular o endereço é `localhost`, a câmera e o NFC funcionam sem HTTPS. A aba `chrome://inspect` precisa ficar aberta no computador.
+
+**Liberar o IP no Chrome do celular.** No celular, abra `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, adicione `http://<IP-do-computador>:5173`, ative a opção e reinicie o Chrome. Depois abra esse endereço. Funciona, mas precisa ser feito em cada aparelho, e o celular precisa estar na mesma rede do computador.
 
 ### Front-end na Vercel
 
