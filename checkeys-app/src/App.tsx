@@ -34,8 +34,8 @@ function DeepLink() {
 export default function App() {
   return (
     <BrowserRouter>
-      <StoreProvider>
-        <ToastProvider>
+      <ToastProvider>
+        <StoreProvider>
           <FlowProvider>
             <DeepLink />
             <Routes>
@@ -51,8 +51,8 @@ export default function App() {
               </Route>
             </Routes>
           </FlowProvider>
-        </ToastProvider>
-      </StoreProvider>
+        </StoreProvider>
+      </ToastProvider>
     </BrowserRouter>
   )
 }

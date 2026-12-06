@@ -21,6 +21,7 @@ import AutorenewRounded from '@mui/icons-material/AutorenewRounded'
 import SearchRounded from '@mui/icons-material/SearchRounded'
 import { useFlow, type Sheet } from './context'
 import { useStore } from '../data/store'
+import { ApiError } from '../data/api'
 import { METODO_LABEL, STATUS_LABEL, TIPO_CHAVE_LABEL, TIPO_INFO, chavesDaSala, estadoChave, estadoSala, proximaReserva, reservaAtiva, salaNome, statusReserva } from '../data/queries'
 import { cap, dayKey, durTxt, extractCode, floorTo, hm, longDate, MIN, minsBetween, pad } from '../lib/format'
 import { nfcSupported } from '../lib/device'
@@ -215,6 +216,8 @@ function useNextRead() {
 function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reservaId: string; metodo: Metodo }) {
   const { state, actions } = useStore()
   const { open } = useFlow()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
   const k = state.chaves.find((c) => c.id === chaveId)
   const r = state.reservas.find((x) => x.id === reservaId)
   if (!k || !r) return <Gone />
@@ -251,9 +254,24 @@ function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reserva
           variant="contained"
           size="large"
           startIcon={<CheckRounded />}
-          onClick={() => {
-            actions.retirar(k.id, r.id, metodo)
-            open({ kind: 'entregue', salaId: k.salaId, tipoChave: k.tipo, titular: r.titular, fim: r.fim, ts: Date.now() })
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await actions.retirar(k.id, r.id, metodo)
+              open({ kind: 'entregue', salaId: k.salaId, tipoChave: k.tipo, titular: r.titular, fim: r.fim, ts: Date.now() })
+            } catch (e) {
+              // O back-end confere de novo as regras; se recusar, mostra a mesma tela que o app mostraria.
+              const codigo = e instanceof ApiError ? e.codigo : undefined
+              const motivo = e instanceof Error ? e.message : 'Não foi possível registrar a retirada.'
+              if (codigo === 'nao_titular') open({ kind: 'negada', salaId: k.salaId, titular: r.titular, ts: Date.now() })
+              else if (codigo === 'sem_reserva_ativa') open({ kind: 'semReserva', chaveId: k.id, metodo })
+              else if (codigo === 'regra_chave_reserva') open({ kind: 'regraReserva', chaveId: k.id, motivo, metodo })
+              else {
+                toast(motivo)
+                setBusy(false)
+              }
+            }
           }}
         >
           Sim, entregar a chave
@@ -262,6 +280,7 @@ function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reserva
           variant="outlined"
           size="large"
           startIcon={<CloseRounded />}
+          disabled={busy}
           onClick={() => {
             actions.registrar('negada', { metodo, salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: r.titular, matricula: r.matricula, detalhe: 'Não era o titular' })
             open({ kind: 'negada', salaId: k.salaId, titular: r.titular, ts: Date.now() })
@@ -277,6 +296,8 @@ function CheckinSheet({ chaveId, reservaId, metodo }: { chaveId: string; reserva
 function CheckoutSheet({ chaveId, metodo }: { chaveId: string; metodo: Metodo }) {
   const { state, actions } = useStore()
   const { open, close } = useFlow()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
   const k = state.chaves.find((c) => c.id === chaveId)
   if (!k || !k.posse) return <Gone />
   const p = k.posse
@@ -309,9 +330,16 @@ function CheckoutSheet({ chaveId, metodo }: { chaveId: string; metodo: Metodo })
           variant="contained"
           size="large"
           startIcon={<CheckRounded />}
-          onClick={() => {
-            const a = actions.devolver(k.id, metodo)
-            open({ kind: 'devolvida', salaId: k.salaId, tipoChave: k.tipo, atraso: a, ts: Date.now() })
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              const a = await actions.devolver(k.id, metodo)
+              open({ kind: 'devolvida', salaId: k.salaId, tipoChave: k.tipo, atraso: a, ts: Date.now() })
+            } catch (e) {
+              toast(e instanceof Error ? e.message : 'Não foi possível registrar a devolução.')
+              setBusy(false)
+            }
           }}
         >
           Confirmar devolução
@@ -782,15 +810,17 @@ function NovaReservaSheet() {
   const { close } = useFlow()
   const toast = useToast()
   const now = Date.now()
-  const [v, setV] = useState({ sala: 's01', titular: '', matricula: '', inicio: hm(now), fim: hm(floorTo(now, 30) + 120 * MIN) })
+  const [v, setV] = useState({ sala: 's01', titular: '', matricula: '', email: '', inicio: hm(now), fim: hm(floorTo(now, 30) + 120 * MIN) })
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setV((x) => ({ ...x, [k]: e.target.value }))
     setError('')
   }
-  const submit = () => {
+  const submit = async () => {
     if (!v.titular.trim()) return setError('Informe o nome do titular.')
     if (!/^\d{6,14}$/.test(v.matricula.trim())) return setError('Informe a matrícula só com números.')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) return setError('Informe o e-mail do titular.')
     if (!/^\d{2}:\d{2}$/.test(v.inicio) || !/^\d{2}:\d{2}$/.test(v.fim)) return setError('Informe o horário de início e de fim.')
     const a = new Date()
     const b = new Date()
@@ -799,7 +829,13 @@ function NovaReservaSheet() {
     if (b <= a) return setError('O fim precisa ser depois do início.')
     const clash = state.reservas.find((o) => o.salaId === v.sala && o.status === 'confirmada' && o.inicio < b.getTime() && a.getTime() < o.fim)
     if (clash) return setError(`A ${salaNome(state, v.sala)} já está reservada das ${hm(clash.inicio)} às ${hm(clash.fim)}.`)
-    actions.novaReserva({ salaId: v.sala, titular: v.titular.trim(), matricula: v.matricula.trim(), inicio: a.getTime(), fim: b.getTime() })
+    setBusy(true)
+    try {
+      await actions.novaReserva({ salaId: v.sala, titular: v.titular.trim(), matricula: v.matricula.trim(), email: v.email.trim(), inicio: a.getTime(), fim: b.getTime() })
+    } catch (e) {
+      setBusy(false)
+      return setError(e instanceof Error ? e.message : 'Não foi possível salvar a reserva.')
+    }
     close()
     toast(`Reserva criada para a ${salaNome(state, v.sala)}`)
   }
@@ -810,7 +846,7 @@ function NovaReservaSheet() {
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        void submit()
       }}
     >
       <Box>
@@ -830,6 +866,7 @@ function NovaReservaSheet() {
       </TextField>
       <TextField label="Titular da reserva" value={v.titular} onChange={set('titular')} autoComplete="off" slotProps={{ htmlInput: { maxLength: 60 } }} />
       <TextField label="Matrícula" value={v.matricula} onChange={set('matricula')} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 14 } }} />
+      <TextField label="E-mail do titular" type="email" value={v.email} onChange={set('email')} autoComplete="off" helperText="Recebe o aviso se a chave atrasar." slotProps={{ htmlInput: { maxLength: 120 } }} />
       <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
         <TextField label="Início" type="time" value={v.inicio} onChange={set('inicio')} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="Fim" type="time" value={v.fim} onChange={set('fim')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -840,7 +877,7 @@ function NovaReservaSheet() {
         </Typography>
       )}
       <Stack spacing={1}>
-        <Button type="submit" variant="contained" size="large">
+        <Button type="submit" variant="contained" size="large" disabled={busy}>
           Salvar reserva
         </Button>
         <Button size="large" onClick={close}>
@@ -971,11 +1008,15 @@ function ChaveSheet({ chaveId }: { chaveId: string }) {
             color="error"
             variant={armed ? 'contained' : 'outlined'}
             startIcon={<AutorenewRounded />}
-            onClick={() => {
+            onClick={async () => {
               if (!armed) return setArmed(true)
-              actions.novoCodigo(k.id)
               setArmed(false)
-              setStatus({ text: 'Novo código gerado. Imprima a nova etiqueta desta chave.', tone: 'ok' })
+              try {
+                await actions.novoCodigo(k.id)
+                setStatus({ text: 'Novo código gerado. Imprima a nova etiqueta desta chave.', tone: 'ok' })
+              } catch (e) {
+                setStatus({ text: e instanceof Error ? e.message : 'Não foi possível gerar o código.', tone: 'err' })
+              }
             }}
           >
             {armed ? 'Confirmar novo código' : 'Gerar novo código'}

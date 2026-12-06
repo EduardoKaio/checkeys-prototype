@@ -24,7 +24,7 @@ export interface Chave {
   salaId: string
   tipo: TipoChave
   codigo: string
-  status: 'disponivel' | 'em_uso'
+  status: 'disponivel' | 'em_uso' | 'extraviada'
   posse: Posse | null
   nfcUid: string | null
 }
@@ -34,11 +34,13 @@ export interface Reserva {
   salaId: string
   titular: string
   matricula: string
+  /** E-mail do titular, usado para o aviso de atraso. */
+  email: string
   inicio: number
   fim: number
   recorrencia: string
   status: 'confirmada' | 'cancelada'
-  origem: 'exemplo' | 'manual'
+  origem: 'exemplo' | 'manual' | 'integracao'
 }
 
 export interface Movimento {
@@ -50,6 +52,7 @@ export interface Movimento {
   salaId?: string
   chaveId?: string
   tipoChave?: TipoChave
+  reservaId?: string
   titular?: string
   matricula?: string
   atrasoMin?: number
@@ -57,8 +60,8 @@ export interface Movimento {
   detalhe?: string
 }
 
+/** Dados do back-end (salas, chaves, reservas, histórico) mais as preferências deste aparelho. */
 export interface Estado {
-  v: 3
   operador: string
   modo: ModoLeitura
   salas: Sala[]

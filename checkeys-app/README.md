@@ -4,7 +4,7 @@ Sistema da recepção do SEPA (UFRN) para registrar a retirada e a devolução d
 Projeto do Grupo 6 (Projetos SEPA): Allyson, Giliardo, Gustavo, Kaio, Renato e Sávio.
 
 Esta versão é o front-end do MVP em **React + TypeScript + Material UI (Material Design)**, pronta para publicar na Vercel.
-Enquanto o back-end em Spring Boot não fica pronto, os dados ficam salvos no próprio aparelho e as reservas do Módulo de Reservas são simuladas.
+Os dados (salas, chaves, reservas e histórico) vêm da API em Spring Boot + PostgreSQL, na pasta `backend/` deste repositório. As reservas do Módulo de Reservas ainda são simuladas, agora no banco.
 
 ## O que já funciona
 
@@ -24,7 +24,9 @@ Os códigos das chaves (CHK-7F3A9C, CHK-2B81D4, ...) são os mesmos da folha de 
 
 ## Rodar no computador
 
-Precisa do Node.js 20 ou mais novo.
+O app depende da API em `../backend`. O passo a passo completo (banco, API, front-end e teste no celular por túnel HTTPS) está no [README da raiz do repositório](../README.md#como-rodar).
+
+Com a API rodando em `localhost:8080`:
 
 ```bash
 npm install
@@ -32,7 +34,7 @@ npm run dev
 ```
 
 Abra http://localhost:5173. No computador a câmera funciona em `localhost`.
-No celular, a câmera e o NFC só funcionam com HTTPS. Para testar no celular, publique na Vercel (abaixo).
+No celular, a câmera e o NFC só funcionam com HTTPS (veja "No celular" no README da raiz).
 
 ## Publicar na Vercel
 
@@ -52,6 +54,7 @@ vercel --prod # publica em produção
 ```
 
 O arquivo `vercel.json` já configura o build, as rotas do React e a permissão de câmera.
+Para o app publicado acessar os dados, defina `VITE_API_URL` com o endereço HTTPS da API (veja "Front-end na Vercel" no README da raiz).
 
 ## Estrutura
 
@@ -59,8 +62,8 @@ O arquivo `vercel.json` já configura o build, as rotas do React e a permissão 
 src/
   App.tsx                 rotas e link direto (?k=)
   theme.ts                tema Material (claro), paleta e cores de status
-  data/seed.ts            17 salas, códigos fixos e reservas de exemplo
-  data/store.tsx          estado e ações (retirar, devolver, reservas, chaves)
+  data/api.ts             chamadas à API (Spring Boot)
+  data/store.tsx          estado vindo da API e ações (retirar, devolver, reservas, chaves)
   data/queries.ts         regras de consulta (reserva ativa, atraso, status)
   flow/FlowProvider.tsx   o que acontece depois de uma leitura
   flow/sheets.tsx         telas de confirmação (retirada, devolução, sala, chave...)
@@ -70,26 +73,40 @@ src/
   pages/                  Painel, Ler, Reservas, Histórico, Chaves, Etiquetas, Ajustes
 ```
 
-## Ligar no back-end (Spring Boot + PostgreSQL)
+## API (Spring Boot + PostgreSQL)
 
-As ações do arquivo `src/data/store.tsx` são os pontos de integração. Sugestão de contrato da API:
+As ações de `src/data/store.tsx` chamam a API pelo `src/data/api.ts`. Em desenvolvimento o Vite repassa `/api` para `http://localhost:8080`; em outro endereço, defina `VITE_API_URL` (veja `.env.example`).
+O código do back-end fica em `../backend` (Flyway cria as tabelas e o seed das 17 salas e 34 chaves; as reservas de exemplo são criadas na primeira inicialização).
 
-| Ação no app | Endpoint sugerido |
+Datas vão em milissegundos (epoch) e enums em minúsculas, como em `src/types.ts`. Os erros voltam como ProblemDetail, com `detail` (mensagem para o operador) e `codigo`.
+
+| Ação no app | Endpoint |
 | --- | --- |
-| Listar salas e chaves | `GET /api/chaves` |
-| Consultar reserva ativa (Módulo de Reservas) | `GET /api/reservas/ativa?sala={salaId}` |
-| Ler uma chave pelo código | `GET /api/chaves/codigo/{codigo}` |
-| Registrar retirada | `POST /api/movimentacoes/retirada` com `{ chaveId, reservaId, metodo, operador }` |
-| Registrar devolução | `POST /api/movimentacoes/devolucao` com `{ chaveId, metodo, operador }` |
-| Registrar ocorrência (negada, sem reserva, desconhecida) | `POST /api/movimentacoes/ocorrencia` |
+| Carga inicial e atualização a cada 15 s | `GET /api/estado` (salas, chaves, reservas e histórico recente) |
+| Listar chaves | `GET /api/chaves` |
+| Ler uma chave pelo código | `GET /api/chaves/codigo/{codigo}` (404 se não reconhecida) |
+| Reservas do dia | `GET /api/reservas?data=AAAA-MM-DD` |
+| Reserva ativa da sala | `GET /api/reservas/ativa?sala={salaId}` (204 se não houver) |
+| Nova reserva (simulada) | `POST /api/reservas` com `{ salaId, titular, matricula, email, inicio, fim }` |
+| Cancelar reserva / gerar exemplos | `POST /api/reservas/{id}/cancelar` · `POST /api/reservas/exemplos` |
+| Registrar retirada | `POST /api/movimentacoes/retirada` com `{ chaveId, reservaId, matricula, metodo, operador }` |
+| Registrar devolução | `POST /api/movimentacoes/devolucao` com `{ chaveId, metodo, operador }` → `{ atrasoMin, chave, movimento }` |
+| Registrar ocorrência (negada, bloqueada, desconhecida) | `POST /api/movimentacoes/ocorrencia` |
 | Histórico | `GET /api/movimentacoes?sala=&pessoa=&data=` |
-| Gerar novo código / vincular tag NFC | `PUT /api/chaves/{id}/codigo` e `PUT /api/chaves/{id}/nfc` |
+| Novo código / vincular tag NFC | `PUT /api/chaves/{id}/codigo` · `PUT /api/chaves/{id}/nfc` com `{ serial }` |
+| Renomear sala | `PUT /api/salas/{id}` com `{ nome }` |
+| Restaurar dados de exemplo | `POST /api/demo/restaurar` |
 
-As regras de negócio (só o titular retira, retirada só com reserva ativa, atraso não cancela a reserva) devem ficar no back-end. O front-end só mostra e confirma.
+Regras conferidas no back-end, mesmo que o app já tenha mostrado a tela certa:
+
+- **Retirada só com reserva ativa** (confirmada e dentro do horário) da mesma sala. Se não houver, responde `422` com `codigo: sem_reserva_ativa` e grava uma ocorrência **bloqueada**.
+- **Só o titular retira:** a `matricula` enviada precisa ser a da reserva. Se não for, responde `403` com `codigo: nao_titular` e grava uma ocorrência **negada**.
+- **Chave principal e reserva (RN06):** a reserva só sai com a principal atrasada ou extraviada, e cada reserva retira uma chave só. Se a regra recusar, responde `409` com `codigo: regra_chave_reserva`.
+- **Atraso na devolução:** o back-end calcula os minutos depois do fim da reserva e grava em `atraso_min`. O atraso não cancela a reserva.
 
 ## Dados de exemplo
 
-Em **Ajustes > Restaurar dados de exemplo**, o sistema volta ao cenário da demonstração, com horários a partir do momento atual:
+Em **Ajustes > Restaurar dados de exemplo**, o banco volta ao cenário da demonstração, com horários a partir do momento atual (o mesmo cenário é criado na primeira vez que a API sobe com o banco vazio):
 
 - **Sala 03:** reserva ativa da Ana Beatriz (retirada).
 - **Sala 14:** chave com a Júlia e reserva já encerrada (devolução com atraso).

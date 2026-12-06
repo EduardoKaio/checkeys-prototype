@@ -1,29 +1,33 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Estado, Metodo, ModoLeitura, Movimento, Reserva, TipoMovimento } from '../types'
-import { exampleReservations, freshState } from './seed'
-import { minsBetween, uid } from '../lib/format'
+import { Box, Button, CircularProgress, Stack, Typography } from '@mui/material'
+import type { Chave, Estado, Metodo, ModoLeitura, Movimento, Reserva, TipoMovimento } from '../types'
+import { api, ApiError, type NovaReservaBody, type Snapshot } from './api'
+import { useToast } from '../components/Toast'
 
 /**
- * Estado do protótipo, salvo no próprio aparelho (localStorage).
- * Na versão final, cada ação abaixo vira uma chamada ao back-end em Spring Boot (veja o README).
+ * Estado do app. Salas, chaves, reservas e histórico vêm do back-end (Spring Boot + PostgreSQL), e as regras
+ * (reserva ativa, titular, RN06, atraso) são conferidas lá. No aparelho ficam só o nome do operador e o modo de leitura.
  */
-const STORAGE_KEY = 'checkeys.v3'
+const PREFS_KEY = 'checkeys.prefs'
+const REFRESH_MS = 15_000
 
-function load(): Estado | null {
+type Prefs = Pick<Estado, 'operador' | 'modo'>
+
+function loadPrefs(): Prefs {
+  const padrao: Prefs = { operador: 'Recepção', modo: 'qr' }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const o = JSON.parse(raw) as Estado
-    if (o && o.v === 3 && Array.isArray(o.chaves) && o.chaves.length) return o
+    const raw = localStorage.getItem(PREFS_KEY)
+    if (!raw) return padrao
+    const o = JSON.parse(raw) as Partial<Prefs>
+    return { operador: o.operador || padrao.operador, modo: o.modo === 'nfc' ? 'nfc' : 'qr' }
   } catch {
-    /* armazenamento indisponível */
+    return padrao
   }
-  return null
 }
 
-function save(s: Estado) {
+function savePrefs(p: Prefs) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s))
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p))
   } catch {
     /* armazenamento indisponível */
   }
@@ -32,14 +36,16 @@ function save(s: Estado) {
 export interface Actions {
   setOperador(nome: string): void
   setModo(modo: ModoLeitura): void
-  retirar(chaveId: string, reservaId: string, metodo: Metodo): void
-  devolver(chaveId: string, metodo: Metodo): number
+  /** Rejeita com {@link ApiError} quando o back-end recusa (sem reserva ativa, não é o titular, RN06). */
+  retirar(chaveId: string, reservaId: string, metodo: Metodo): Promise<void>
+  /** Resolve com os minutos de atraso calculados pelo back-end. */
+  devolver(chaveId: string, metodo: Metodo): Promise<number>
   registrar(tipo: TipoMovimento, dados: Partial<Movimento> & { metodo: Metodo }): void
-  novaReserva(dados: Pick<Reserva, 'salaId' | 'titular' | 'matricula' | 'inicio' | 'fim'>): void
+  novaReserva(dados: NovaReservaBody): Promise<void>
   cancelarReserva(id: string): void
   gerarExemplos(): void
   renomearSala(salaId: string, nome: string): void
-  novoCodigo(chaveId: string): string
+  novoCodigo(chaveId: string): Promise<string>
   vincularNfc(chaveId: string, serial: string | null): void
   restaurar(): void
 }
@@ -51,117 +57,125 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null)
 
+const trocarChave = (lista: Chave[], k: Chave) => lista.map((c) => (c.id === k.id ? k : c))
+const comMovimento = (lista: Movimento[], m: Movimento) => [m, ...lista.filter((x) => x.id !== m.id)]
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<Estado>(() => load() ?? freshState(Date.now()))
-  const ref = useRef(state)
-  ref.current = state
+  const toast = useToast()
+  const [dados, setDados] = useState<Snapshot | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs)
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
+  const dadosRef = useRef(dados)
+  dadosRef.current = dados
 
-  useEffect(() => save(state), [state])
+  useEffect(() => savePrefs(prefs), [prefs])
 
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== STORAGE_KEY) return
-      const next = load()
-      if (next) setState(next)
+  const refresh = useCallback(async () => {
+    try {
+      setDados(await api.estado())
+      setErro(null)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e))
     }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  const movimento = useCallback(
-    (tipo: TipoMovimento, dados: Partial<Movimento> & { metodo: Metodo }): Movimento => ({
-      id: uid(),
-      tipo,
-      ts: Date.now(),
-      operador: ref.current.operador,
-      ...dados,
-    }),
-    [],
-  )
+  /* Carga inicial e atualização periódica, para mais de um aparelho ver a mesma bancada. */
+  useEffect(() => {
+    void refresh()
+    const t = window.setInterval(() => document.visibilityState === 'visible' && void refresh(), REFRESH_MS)
+    const onVisible = () => document.visibilityState === 'visible' && void refresh()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refresh])
 
-  const pushMov = (s: Estado, m: Movimento): Movimento[] => [m, ...s.movimentos].slice(0, 3000)
+  const patch = useCallback((f: (d: Snapshot) => Snapshot) => setDados((d) => (d ? f(d) : d)), [])
+
+  /** Ações sem retorno para a tela: mostra o erro do servidor, se houver, e recarrega o estado. */
+  const run = useCallback(
+    (p: Promise<unknown>) => {
+      p.catch((e: unknown) => toast(e instanceof Error ? e.message : 'Não foi possível salvar no servidor.')).finally(() => void refresh())
+    },
+    [toast, refresh],
+  )
 
   const actions = useMemo<Actions>(
     () => ({
-      setOperador: (nome) => setState((s) => ({ ...s, operador: nome.trim().slice(0, 40) || s.operador })),
-      setModo: (modo) => setState((s) => ({ ...s, modo })),
-      retirar: (chaveId, reservaId, metodo) => {
-        const s = ref.current
-        const r = s.reservas.find((x) => x.id === reservaId)
-        const k = s.chaves.find((x) => x.id === chaveId)
-        if (!r || !k) return
-        const now = Date.now()
-        const m = movimento('retirada', { salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: r.titular, matricula: r.matricula, metodo })
-        setState((prev) => ({
-          ...prev,
-          chaves: prev.chaves.map((c) =>
-            c.id === chaveId
-              ? { ...c, status: 'em_uso', posse: { reservaId: r.id, titular: r.titular, matricula: r.matricula, desde: now, fim: r.fim, operador: prev.operador } }
-              : c,
+      setOperador: (nome) => setPrefs((p) => ({ ...p, operador: nome.trim().slice(0, 40) || p.operador })),
+      setModo: (modo) => setPrefs((p) => ({ ...p, modo })),
+      retirar: async (chaveId, reservaId, metodo) => {
+        const r = dadosRef.current?.reservas.find((x) => x.id === reservaId)
+        if (!r) throw new ApiError(404, 'nao_encontrada', 'Reserva não encontrada.')
+        try {
+          const res = await api.retirada({ chaveId, reservaId, matricula: r.matricula, metodo, operador: prefsRef.current.operador })
+          patch((d) => ({ ...d, chaves: trocarChave(d.chaves, res.chave), movimentos: comMovimento(d.movimentos, res.movimento) }))
+        } finally {
+          void refresh()
+        }
+      },
+      devolver: async (chaveId, metodo) => {
+        try {
+          const res = await api.devolucao({ chaveId, metodo, operador: prefsRef.current.operador })
+          patch((d) => ({ ...d, chaves: trocarChave(d.chaves, res.chave), movimentos: comMovimento(d.movimentos, res.movimento) }))
+          return res.atrasoMin
+        } finally {
+          void refresh()
+        }
+      },
+      registrar: (tipo, dados) =>
+        run(
+          api.ocorrencia({ ...dados, tipo, operador: prefsRef.current.operador }).then((m) =>
+            patch((d) => ({ ...d, movimentos: comMovimento(d.movimentos, m) })),
           ),
-          movimentos: pushMov(prev, m),
-        }))
+        ),
+      novaReserva: async (dados) => {
+        const r: Reserva = await api.novaReserva(dados)
+        patch((d) => ({ ...d, reservas: [...d.reservas, r] }))
+        void refresh()
       },
-      devolver: (chaveId, metodo) => {
-        const s = ref.current
-        const k = s.chaves.find((x) => x.id === chaveId)
-        if (!k?.posse) return 0
-        const now = Date.now()
-        const atraso = now > k.posse.fim ? minsBetween(k.posse.fim, now) : 0
-        const m = movimento('devolucao', { salaId: k.salaId, chaveId: k.id, tipoChave: k.tipo, titular: k.posse.titular, matricula: k.posse.matricula, metodo, atrasoMin: atraso })
-        setState((prev) => ({
-          ...prev,
-          chaves: prev.chaves.map((c) => (c.id === chaveId ? { ...c, status: 'disponivel', posse: null } : c)),
-          movimentos: pushMov(prev, m),
-        }))
-        return atraso
+      cancelarReserva: (id) => run(api.cancelarReserva(id)),
+      gerarExemplos: () => run(api.gerarExemplos()),
+      renomearSala: (salaId, nome) => run(api.renomearSala(salaId, nome)),
+      novoCodigo: async (chaveId) => {
+        const k = await api.novoCodigo(chaveId)
+        patch((d) => ({ ...d, chaves: trocarChave(d.chaves, k) }))
+        return k.codigo
       },
-      registrar: (tipo, dados) => {
-        const m = movimento(tipo, dados)
-        setState((prev) => ({ ...prev, movimentos: pushMov(prev, m) }))
-      },
-      novaReserva: (dados) => {
-        const r: Reserva = { ...dados, id: uid(), recorrencia: 'Única', status: 'confirmada', origem: 'manual' }
-        setState((prev) => ({ ...prev, reservas: [...prev.reservas, r] }))
-      },
-      cancelarReserva: (id) =>
-        setState((prev) => ({ ...prev, reservas: prev.reservas.map((r) => (r.id === id ? { ...r, status: 'cancelada' } : r)) })),
-      gerarExemplos: () => {
-        const ex = exampleReservations(Date.now()).list
-        setState((prev) => {
-          const novas = ex.filter(
-            (r) => !prev.reservas.some((o) => o.salaId === r.salaId && o.status === 'confirmada' && o.inicio < r.fim && r.inicio < o.fim),
-          )
-          return { ...prev, reservas: [...prev.reservas, ...novas] }
-        })
-      },
-      renomearSala: (salaId, nome) =>
-        setState((prev) => ({ ...prev, salas: prev.salas.map((x) => (x.id === salaId ? { ...x, nome: nome.trim().slice(0, 30) || x.nome } : x)) })),
-      novoCodigo: (chaveId) => {
-        const usados = new Set(ref.current.chaves.map((c) => c.codigo))
-        let code = ''
-        do {
-          code = 'CHK-' + Math.floor(Math.random() * 0xffffff).toString(16).toUpperCase().padStart(6, '0')
-        } while (usados.has(code))
-        setState((prev) => ({ ...prev, chaves: prev.chaves.map((c) => (c.id === chaveId ? { ...c, codigo: code, nfcUid: null } : c)) }))
-        return code
-      },
-      vincularNfc: (chaveId, serial) =>
-        setState((prev) => ({
-          ...prev,
-          chaves: prev.chaves.map((c) => {
-            if (c.id === chaveId) return { ...c, nfcUid: serial }
-            if (serial && c.nfcUid === serial) return { ...c, nfcUid: null }
-            return c
-          }),
-        })),
-      restaurar: () => setState((prev) => freshState(Date.now(), prev.operador, prev.modo)),
+      vincularNfc: (chaveId, serial) => run(api.vincularNfc(chaveId, serial)),
+      restaurar: () => run(api.restaurar().then(setDados)),
     }),
-    [movimento],
+    [patch, refresh, run],
   )
 
-  const value = useMemo(() => ({ state, actions }), [state, actions])
+  const state = useMemo<Estado | null>(() => (dados ? { ...prefs, ...dados } : null), [dados, prefs])
+  const value = useMemo(() => (state ? { state, actions } : null), [state, actions])
+
+  if (!value) return <Carregando erro={erro} onRetry={() => void refresh()} />
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+}
+
+function Carregando({ erro, onRetry }: { erro: string | null; onRetry: () => void }) {
+  return (
+    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3 }}>
+      {erro ? (
+        <Stack spacing={2} alignItems="center" sx={{ maxWidth: 360, textAlign: 'center' }}>
+          <Typography variant="h6">Não foi possível carregar o Checkeys</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {erro}
+          </Typography>
+          <Button variant="contained" onClick={onRetry}>
+            Tentar de novo
+          </Button>
+        </Stack>
+      ) : (
+        <CircularProgress aria-label="Carregando" />
+      )}
+    </Box>
+  )
 }
 
 export function useStore() {

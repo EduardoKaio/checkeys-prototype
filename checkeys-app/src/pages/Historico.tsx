@@ -63,7 +63,7 @@ export default function Historico() {
 
   return (
     <Stack spacing={2.5}>
-      <PageHeader title="Histórico" subtitle="Retiradas, devoluções e ocorrências registradas neste aparelho." />
+      <PageHeader title="Histórico" subtitle="Retiradas, devoluções e ocorrências registradas no sistema." />
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap role="group" aria-label="Filtrar histórico">
         {filtros.map(([key, label]) => {
           const on = filtro === key
