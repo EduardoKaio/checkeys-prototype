@@ -1,6 +1,19 @@
 spring:
   application:
     name: checkeys
+  mail:
+    default-encoding: UTF-8
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:false}
+      mail.smtp.starttls.required: ${MAIL_SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/checkeys}
     username: ${DB_USER:postgres}
@@ -26,3 +39,6 @@ checkeys:
   demo:
     # Cria as reservas simuladas na inicialização quando o banco não tem nenhuma.
     seed-on-startup: true
+
+  mail:
+    from: ${MAIL_FROM:checkeys@localhost}
