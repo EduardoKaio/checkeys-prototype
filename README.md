@@ -131,3 +131,14 @@ Esta versão, se publicada na Vercel, roda no navegador do celular e não enxerg
 3. Faça um novo deploy. A variável entra no build, então cada mudança de endereço pede um novo deploy.
 
 O CORS da API já libera `https://*.vercel.app`. Para a apresentação, o túnel para o front-end (passo 4) é mais simples, porque não depende da Vercel.
+
+
+### Avisos de devolução por e-mail
+
+A cada minuto a API verifica chaves em uso cuja reserva terminou. O aviso identifica a sala e o horário de encerramento no fuso `checkeys.zone` e pede a devolução na recepção. O histórico registra `aviso_atraso` depois da aceitação pelo servidor SMTP. A ocorrência é identificada pela chave, reserva e instante da retirada; outra retirada pode gerar outro aviso. Falhas de SMTP são tentadas novamente na próxima execução enquanto a chave continuar em uso.
+
+Para desenvolvimento, execute `docker compose up -d mailpit` na raiz e acesse http://localhost:8025. A API usa `localhost:1025` por padrão, sem autenticação. O Mailpit captura mensagens localmente e não as entrega aos destinatários reais.
+
+Para demonstração com Gmail, configure no ambiente `MAIL_HOST=smtp.gmail.com`, `MAIL_PORT=587`, `MAIL_USERNAME` com a conta, `MAIL_PASSWORD` com uma senha de app, `MAIL_FROM` com o endereço remetente, `MAIL_SMTP_AUTH=true` e `MAIL_SMTP_STARTTLS=true`. A conta deve permitir senhas de app. Não salve credenciais no repositório. Para voltar ao Mailpit, remova essas variáveis ou ajuste host, porta, autenticação e TLS.
+
+O bloqueio da chave e a restrição no banco impedem envios simultâneos em condições normais e preservam o controle após reinícios. SMTP não participa da transação do banco: se o servidor aceitar a mensagem e a aplicação cair ou a confirmação se perder antes do commit, uma nova tentativa pode duplicar o e-mail. A aceitação SMTP também não garante entrega na caixa do destinatário. Durante o envio, a devolução da mesma chave aguarda o bloqueio, sujeito aos timeouts SMTP configurados.

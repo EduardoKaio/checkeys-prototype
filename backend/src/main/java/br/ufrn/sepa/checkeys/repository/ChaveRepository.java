@@ -13,6 +13,9 @@ import java.util.Optional;
 
 public interface ChaveRepository extends JpaRepository<Chave, String> {
 
+    @Query("select c.id from Chave c join c.reservaAtual r where c.status = br.ufrn.sepa.checkeys.domain.StatusChave.EM_USO and r.fim <= :agora")
+    List<String> idsComReservaEncerrada(@Param("agora") java.time.Instant agora);
+
     @EntityGraph(attributePaths = "reservaAtual")
     List<Chave> findAllByOrderByIdAsc();
 
