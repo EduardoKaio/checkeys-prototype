@@ -8,7 +8,69 @@ checkeys-app/   front-end (React + Vite + Material UI)    → detalhes em checke
 backend/        API (Spring Boot + PostgreSQL + Flyway)   → contrato da API em checkeys-app/README.md
 ```
 
-## Como rodar
+## Como rodar com Docker
+
+Precisa só do **Docker** com o Compose (Docker Desktop no Windows e macOS). Não precisa de Java, Node nem Postgres na máquina.
+
+```bash
+git clone https://github.com/EduardoKaio/checkeys-prototype.git
+cd checkeys-prototype
+docker compose up -d --build
+```
+
+O primeiro build demora alguns minutos (baixa as imagens e as dependências do Maven e do npm). Depois que subir:
+
+| Serviço | Endereço | O que é |
+| --- | --- | --- |
+| `frontend` | http://localhost:3000 | build do Vite servido pelo Nginx, que repassa `/api` para a API |
+| `backend` | http://localhost:8080/api/chaves | API Spring Boot (deve listar as 34 chaves) |
+| `mailpit` | http://localhost:8025 | caixa de e-mail de teste com os avisos de atraso |
+| `db` | `localhost:15432` | PostgreSQL 17, banco `checkeys`, usuário e senha `postgres` |
+
+O Postgres do compose fica na porta 15432 para não brigar com um Postgres instalado na máquina. Os dados ficam no volume `db-data` e sobrevivem a `docker compose down`.
+
+Comandos úteis:
+
+```bash
+docker compose ps                 # estado dos containers (backend e frontend ficam "healthy")
+docker compose logs -f backend    # logs da API
+docker compose up -d --build      # recompila depois de mudar o código
+docker compose down               # para tudo e mantém o banco
+docker compose down -v            # para tudo e apaga o banco (o Flyway recria na próxima subida)
+```
+
+### Configuração (.env)
+
+Sem `.env` o compose usa os valores padrão. Para mudar portas, senha do banco, CORS ou e-mail, copie o modelo e edite:
+
+```bash
+cp .env.example .env
+```
+
+No Windows (PowerShell): `Copy-Item .env.example .env`. O `.env` está no `.gitignore` e não deve ser commitado.
+
+| Variável | Padrão | Para quê |
+| --- | --- | --- |
+| `FRONT_PORT` / `API_PORT` / `POSTGRES_PORT` | `3000` / `8080` / `15432` | portas no computador |
+| `MAILPIT_SMTP_PORT` / `MAILPIT_UI_PORT` | `1025` / `8025` | portas do Mailpit |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `checkeys` / `postgres` / `postgres` | banco criado no primeiro `up` |
+| `CORS_ORIGINS` | `http://localhost:5173,https://*.vercel.app` | origens liberadas na API |
+| `VITE_API_URL` | vazio | endereço da API embutido no build do front (vazio = `/api` pelo Nginx) |
+| `MAIL_*` | Mailpit do compose | SMTP dos avisos (ver [Avisos de devolução por e-mail](#avisos-de-devolução-por-e-mail)) |
+
+Mudar `POSTGRES_PASSWORD` depois do primeiro `up` não altera o banco já criado: rode `docker compose down -v` antes.
+
+### Celular com Docker
+
+Abra um túnel HTTPS para o front-end do compose (detalhes do cloudflared em [No celular](#4-no-celular)):
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
+
+As chamadas à API passam pelo mesmo túnel, porque o Nginx do container repassa `/api` para o `backend`.
+
+## Como rodar sem Docker
 
 Os comandos abaixo são para Linux (e macOS). No Windows (PowerShell), troque `./mvnw` por `.\mvnw.cmd` e defina variáveis de ambiente com `$env:NOME = "valor"` antes do comando, em vez de `NOME=valor comando`.
 
@@ -28,11 +90,11 @@ Com o Postgres instalado:
 createdb -U postgres checkeys
 ```
 
-Ou em Docker:
+Ou só o banco do compose, na porta 15432:
 
 ```bash
-docker run -d --name checkeys-db -p 5432:5432 \
-  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=checkeys postgres:17
+docker compose up -d db
+DB_URL=jdbc:postgresql://localhost:15432/checkeys ./mvnw spring-boot:run   # no passo 2
 ```
 
 Não precisa criar tabelas. O Flyway cria tudo e cadastra as 17 salas e as 34 chaves. As reservas de exemplo são criadas na primeira vez que a API sobe.
